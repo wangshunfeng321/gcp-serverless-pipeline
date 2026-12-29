@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GCP Serverless 异步 AI 流水线 · Cloud Run + Pub/Sub + Firestore</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-light: #273549;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #c084fc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    header {
+      padding: 16px 24px;
+      background: #0b1120;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .title-group h1 { margin: 0; font-size: 19px; font-weight: 600; }
+    .title-group p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+    .badge.green { color: var(--green); }
+    .badge.amber { color: var(--amber); }
+    .badge.purple { color: var(--purple); }
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 15px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.92; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-burst { background: #0284c7; color: #fff; }
+    .btn-chaos { background: #9333ea; color: #fff; }
+    .btn-custom { background: #059669; color: #fff; }
+    .btn-clear {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .btn-clear:hover { color: var(--text); border-color: var(--text); }
+    textarea {
+      width: 100%;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13.5px;
+      font-family: inherit;
+    }
+    textarea:focus { outline: none; border-color: var(--accent); }
+    .banner {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--accent);
+      font-size: 13px;
+      display: none;
+    }
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .stats-bar strong { color: var(--text); }
+    .task-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 480px) { .task-grid { grid-template-columns: 1fr; } }
+    .task-card {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .task-card.QUEUED { border-left-color: var(--amber); }
+    .task-card.PROCESSING { border-left-color: var(--accent); }
+    .task-card.FAILED_RETRYING { border-left-color: var(--red); }
+    .task-card.COMPLETED { border-left-color: var(--green); }
+    .task-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-pill {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .pill-QUEUED { background: rgba(251,191,36,0.16); color: var(--amber); }
+    .pill-PROCESSING { background: rgba(56,189,248,0.16); color: var(--accent); }
+    .pill-FAILED_RETRYING { background: rgba(248,113,113,0.18); color: var(--red); }
+    .pill-COMPLETED { background: rgba(52,211,153,0.16); color: var(--green); }
+    .pill-healed { background: rgba(192,132,252,0.2); color: var(--purple); }
+    .tier-pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(56,189,248,0.14);
+      color: var(--accent);
+    }
+    .tier-S { background: rgba(248,113,113,0.18); color: #fca5a5; }
+    .meta-row {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .meta-row code {
+      color: #e2e8f0;
+      background: var(--panel);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .inquiry-text {
+      color: #cbd5e1;
+      background: var(--panel);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
+    }
+    .reply-en {
+      white-space: pre-wrap;
+      background: rgba(52,211,153,0.06);
+      border: 1px solid rgba(52,211,153,0.25);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: #ecfdf5;
+    }
+    .err-note {
+      font-size: 12px;
+      color: var(--purple);
+      background: rgba(192,132,252,0.1);
+      padding: 6px 9px;
+      border-radius: 6px;
+    }
+    .err-note.fail { color: var(--red); background: rgba(248,113,113,0.12); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-group">
+      <h1>GCP Serverless 异步 AI 流水线 · Cloud Run + Pub/Sub + Firestore</h1>
+      <p>零虚拟机运维 | 闲置自动缩容至 0 台 ($0.00) | 并发削峰自动裂变 | NACK 故障自愈</p>
+    </div>
+    <div class="badges">
+      <span class="badge" id="gwBadge">Cloud Run 接待实例: 检测中...</span>
+      <span class="badge green" id="secretBadge">Secret Manager 密钥: 检测中...</span>
+      <span class="badge purple" id="topicBadge">Pub/Sub 主题: inquiry-ai-tasks</span>
+      <span class="badge green">Firestore 实时同步</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>
+        <span>1. 异步任务投递控制台（生产者 Producer）</span>
+        <button class="btn-clear" onclick="clearTasks()">清空实验记录</button>
+      </h2>
+      <div class="actions-row">
+        <button class="btn-burst" id="burstBtn" onclick="sendBurst()">⚡ 一键并发投递 5 封跨国询盘（体验毫秒级削峰入队 + 多实例自动裂变）</button>
+        <button class="btn-chaos" id="chaosBtn" onclick="sendChaos()">💥 投递 1 条“故障自愈”实验单（故意模拟首次 HTTP 500 崩溃 -> 观察 Pub/Sub 自动重试恢复）</button>
+      </div>
+      <textarea id="customInput" rows="2" placeholder="也可以粘贴自定义海外客户询盘（每行 1 封，最多支持一次投递 10 封）..."></textarea>
+      <div style="margin-top:8px;">
+        <button class="btn-custom" onclick="sendCustom()">投递自定义询盘到 Pub/Sub</button>
+      </div>
+      <div class="banner" id="enqueueBanner"></div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>2. 无服务器消费监控看板（Firestore 共享状态 · 每 1.8 秒自动刷新）</span>
+      </h2>
+      <div class="stats-bar" id="statsBar">正在读取 Firestore 实时状态...</div>
+      <div class="task-grid" id="taskGrid">
+        <div style="color:var(--muted);font-size:13px;">暂无任务，点击上方按钮向 Cloud Pub/Sub 投递实验询盘！</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const BURST_SAMPLES = [
+      "Hi from Germany! We are an auto-parts distributor looking to order 2,000 sets of ceramic brake pads for VW/Toyota monthly. Please quote FOB terms.",
+      "Hello from California, USA. Can you do OEM custom color box packaging with our brand logo for 300 pcs LED headlight kits?",
+      "Hi, can I buy 2 sample sets of H11 LED headlights first to test brightness on my 2018 Toyota Corolla?",
+      "Hello, we placed an order last month to Los Angeles port. Could you confirm how to track the sea freight container status?",
+      "My technician says the spark plug gap on the 2020 Camry hybrid feels slightly different. Do you have an installation guide?"
+    ];
+
+    const CHAOS_SAMPLE =
+      "Urgent inquiry from UK distributor: We need 500 sets of front brake pads and 500 pcs oil filters for long-term quarterly supply.";
+
+    const STATUS_LABELS = {
+      QUEUED: "QUEUED · 已在 Pub/Sub 管道排队",
+      PROCESSING: "PROCESSING · 无服务器容器处理中",
+      FAILED_RETRYING: "FAILED_RETRYING · 首次 HTTP 500 NACK 待重推",
+      COMPLETED: "COMPLETED · 已完成"
+    };
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function showBanner(text) {
+      const el = document.getElementById("enqueueBanner");
+      el.style.display = "block";
+      el.textContent = text;
+    }
+
+    async function enqueueBatch(inquiries, simulateCrash) {
+      try {
+        const res = await fetch("/api/enqueue-batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ inquiries, simulate_first_crash: simulateCrash })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "投递失败");
+        const modeText = simulateCrash ? "（已开启首次崩溃 NACK 故障自愈实验）" : "";
+        showBanner(
+          `✅ 生产者极速入队耗时: ${data.enqueue_elapsed_ms} ms —— 前端零等待秒回！` +
+          ` 已将 ${data.queued_count} 条任务甩入 Cloud Pub/Sub，接待实例: ${data.producer_instance} ${modeText}`
+        );
+        fetchTasks();
+      } catch (err) {
+        showBanner("⚠️ 投递失败: " + err.message);
+      }
+    }
+
+    function sendBurst() { enqueueBatch(BURST_SAMPLES, false); }
+    function sendChaos() { enqueueBatch([CHAOS_SAMPLE], true); }
+    function sendCustom() {
+      const raw = document.getElementById("customInput").value;
+      const lines = raw.split(/\n+/).map(s => s.trim()).filter(Boolean);
+      if (!lines.length) return alert("请先输入至少 1 条询盘内容！");
+      enqueueBatch(lines, false);
+      document.getElementById("customInput").value = "";
+    }
+
+    async function clearTasks() {
+      await fetch("/api/clear", { method: "POST" });
+      document.getElementById("enqueueBanner").style.display = "none";
+      fetchTasks();
+    }
+
+    async function fetchTasks() {
+      try {
+        const res = await fetch("/api/tasks");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "读取失败");
+
+        document.getElementById("gwBadge").textContent = `Cloud Run 接待实例: ${data.gateway_instance}`;
+        const secretEl = document.getElementById("secretBadge");
+        secretEl.textContent = data.has_secret_key ? "Secret Manager 密钥: 已挂载" : "Secret Manager 密钥: 未检测";
+        secretEl.className = "badge " + (data.has_secret_key ? "green" : "amber");
+        document.getElementById("topicBadge").textContent = `Pub/Sub 主题: ${data.topic}`;
+
+        const tasks = data.tasks || [];
+        const uniqueWorkers = new Set(
+          tasks.map(t => t.worker_instance).filter(x => x && !x.startsWith("等待"))
+        );
+        const completed = tasks.filter(t => t.status === "COMPLETED").length;
+        const retrying = tasks.filter(t => t.status === "FAILED_RETRYING").length;
+        const healed = tasks.filter(t => t.self_healed).length;
+
+        document.getElementById("statsBar").innerHTML =
+          `<span>任务总数: <strong>${tasks.length}</strong></span>` +
+          `<span>已完成: <strong>${completed}</strong></span>` +
+          `<span>重试中: <strong>${retrying}</strong></span>` +
+          `<span>故障自愈: <strong>${healed}</strong></span>` +
+          `<span>自动裂变接单实例数: <strong>${uniqueWorkers.size} 台</strong>` +
+          (uniqueWorkers.size ? ` (${Array.from(uniqueWorkers).map(w => `<code>${escapeHtml(w)}</code>`).join(" ")})` : "") +
+          `</span>`;
+
+        const grid = document.getElementById("taskGrid");
+        if (!tasks.length) {
+          grid.innerHTML = `<div style="color:var(--muted);font-size:13px;">暂无任务，点击上方按钮向 Cloud Pub/Sub 投递实验询盘！</div>`;
+          return;
+        }
+
+        grid.innerHTML = tasks.map(t => {
+          const st = t.status || "QUEUED";
+          const pillLabel = STATUS_LABELS[st] || st;
+          const healedBadge = t.self_healed
+            ? `<span class="status-pill pill-healed">✨ 故障自愈成功 (共投递 ${t.attempt_count} 次)</span>`
+            : "";
+          const tierClass = (t.tier || "").startsWith("S级") ? "tier-pill tier-S" : "tier-pill";
+          const tierBadge = t.tier ? `<span class="${tierClass}">${escapeHtml(t.tier)}</span>` : "";
+
+          return `
+            <div class="task-card ${st}">
+              <div class="task-top">
+                <span class="status-pill pill-${st}">${pillLabel}</span>
+                ${healedBadge}
+                ${tierBadge}
+              </div>
+              <div class="meta-row">
+                <span>处理实例: <code>${escapeHtml(t.worker_instance || "-")}</code></span>
+                <span>尝试次数: <strong>${t.attempt_count || 0}</strong></span>
+                ${t.process_ms ? `<span>AI 耗时: <strong>${t.process_ms} ms</strong> (${escapeHtml(t.model_used || "")})</span>` : ""}
+              </div>
+              <div class="inquiry-text">${escapeHtml(t.inquiry)}</div>
+              ${t.last_error ? `<div class="err-note ${st === 'FAILED_RETRYING' ? 'fail' : ''}">${escapeHtml(t.last_error)}</div>` : ""}
+              ${t.summary_cn ? `<div><strong>AI 研判：</strong>${escapeHtml(t.summary_cn)}</div>` : ""}
+              ${t.reply_en ? `<div class="reply-en"><strong>英文回复草稿：</strong>\n${escapeHtml(t.reply_en)}</div>` : ""}
+            </div>
+          `;
+        }).join("");
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    fetchTasks();
+    setInterval(fetchTasks, 1800);
+  </script>
+</body>
+</html>
